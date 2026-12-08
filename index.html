@@ -78,7 +78,7 @@ button:disabled{opacity:.5;cursor:default}
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)};
-var poems=[],mode='all',openId=null,editId=null,store=null,ready=false;
+var poems=[],migrated=false,mode='all',openId=null,editId=null,store=null,ready=false;
 var LS='poems:v1';
 
 function norm(s){return String(s||'').toLowerCase().replace(/ё/g,'е')}
@@ -92,7 +92,7 @@ function setReady(kind,text){
   ready=true;store=kind;$('status').textContent=text;$('save').disabled=false;
 }
 function useLocal(){
-  if(ready)return;
+  if(ready||(store&&store.col))return;
   poems=lsLoad();render();
   setReady('local','Стихи сохраняются в этом браузере.');
 }
@@ -106,13 +106,14 @@ async function useDb(){
     store={col:col};
     col.onSnapshot(function(s){
       poems=s.docs.map(function(d){return d.data()}).filter(Boolean);
+      if(!migrated&&!s.metadata.fromCache){migrated=true;var have={};poems.forEach(function(p){have[p.id]=1});lsLoad().forEach(function(p){if(p&&p.id&&!have[p.id]){poems.push(p);col.doc(p.id).set(p)}});try{localStorage.removeItem(LS)}catch(e){}}
       render();
       if(openId&&!poems.some(function(p){return p.id===openId}))closeReader();
       if(!ready||ready&&store&&store.col)setReady(store,'Твои стихи сохранены в личном хранилище — их видишь только ты.');
     },function(){useLocal()});
   }catch(e){}
 }
-setTimeout(useLocal,8000);
+setTimeout(useLocal,20000);
 useDb();
 // быстрый показ, пока подключается
 (function(){var c=lsLoad();if(c.length){poems=c;render()}})();
