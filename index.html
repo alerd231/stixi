@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Моя поэтическая полка</title>
+<meta name="claude:search" content="Личная библиотека стихов: загружаешь текст с названием и автором, сохраняешь, затем ищешь по названию или автору и читаешь. Минималистичный вид, похож на записную книжку или каталог стихов.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#faf7f2;--card:#fff;--ink:#2a2622;--mut:#7a7068;--line:#e6dfd5;--acc:#8a4b2a;--accink:#fff;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1c1917;--card:#26221f;--ink:#efe8df;--mut:#a39a90;--line:#38322d;--acc:#d9936a;--accink:#1c1917;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#1c1917;--card:#26221f;--ink:#efe8df;--mut:#a39a90;--line:#38322d;--acc:#d9936a;--accink:#1c1917;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Georgia,"Times New Roman",serif}
+.wrap{max-width:1000px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:26px;margin:0 0 4px}
+.sub{color:var(--mut);font:14px system-ui,sans-serif;margin-bottom:18px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:760px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+h2{font-size:17px;margin:0 0 12px}
+input,textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 11px;margin-bottom:10px}
+textarea{min-height:200px;resize:vertical}
+input:focus,textarea:focus{outline:2px solid var(--acc);outline-offset:-1px}
+button{font:600 14px system-ui,sans-serif;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:9px 14px;cursor:pointer}
+button.pri{background:var(--acc);color:var(--accink);border-color:var(--acc)}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.chips button{padding:5px 11px;font-size:13px}
+.chips button.on{background:var(--acc);color:var(--accink);border-color:var(--acc)}
+.list{margin-top:12px;max-height:380px;overflow:auto}
+.item{padding:10px 8px;border-bottom:1px solid var(--line);cursor:pointer;border-radius:6px}
+.item:hover{background:var(--bg)}
+.item b{display:block}
+.item span{color:var(--mut);font:13px system-ui,sans-serif}
+.read h3{font-size:22px;margin:0}
+.read .by{color:var(--mut);margin:2px 0 14px}
+.poem{white-space:pre-wrap;font-size:17px;line-height:1.6;margin:0 0 14px;overflow-wrap:anywhere}
+.mut{color:var(--mut);font:13px system-ui,sans-serif}
+.full{grid-column:1/-1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Моя поэтическая полка</h1>
+  <div class="sub" id="status">Подключаю хранилище…</div>
+  <div class="grid">
+    <div class="card">
+      <h2 id="formTitle">Добавить стих</h2>
+      <input id="t" placeholder="Название" maxlength="200">
+      <input id="a" placeholder="Автор" maxlength="200">
+      <textarea id="x" placeholder="Вставь сюда текст стихотворения"></textarea>
+      <div class="row">
+        <button class="pri" id="save" disabled>Сохранить</button>
+        <button id="cancel" hidden>Отмена</button>
+        <span class="mut" id="msg"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Поиск</h2>
+      <input id="q" placeholder="Название или автор…">
+      <div class="row chips" id="chips">
+        <button data-m="all" class="on">Везде</button>
+        <button data-m="title">Название</button>
+        <button data-m="author">Автор</button>
+      </div>
+      <div class="list" id="list"></div>
+    </div>
+    <div class="card read full" id="reader" hidden>
+      <h3 id="rt"></h3>
+      <div class="by" id="ra"></div>
+      <pre class="poem" id="rx" style="font-family:inherit"></pre>
+      <div class="row"><button id="edit">Изменить</button><button id="del">Удалить</button><button id="close">Закрыть</button></div>
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var poems=[],mode='all',openId=null,editId=null,store=null,ready=false;
+var LS='poems:v1';
+
+function norm(s){return String(s||'').toLowerCase().replace(/ё/g,'е')}
+function uid(){return 'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+
+// ---------- хранилище ----------
+function lsLoad(){try{return JSON.parse(localStorage.getItem(LS)||'[]')}catch(e){return []}}
+function lsSave(){try{localStorage.setItem(LS,JSON.stringify(poems))}catch(e){}}
+
+function setReady(kind,text){
+  ready=true;store=kind;$('status').textContent=text;$('save').disabled=false;
+}
+function useLocal(){
+  if(ready)return;
+  poems=lsLoad();render();
+  setReady('local','Стихи сохраняются в этом браузере.');
+}
+async function useDb(){
+  try{
+    var user=await claude.use('user'),db=await claude.use('db');
+    if(!user||!db)return;
+    var id=await user.id();
+    if(!id)return;
+    var col=db.collection('data/users/'+id);
+    store={col:col};
+    col.onSnapshot(function(s){
+      poems=s.docs.map(function(d){return d.data()}).filter(Boolean);
+      render();
+      if(openId&&!poems.some(function(p){return p.id===openId}))closeReader();
+      if(!ready||ready&&store&&store.col)setReady(store,'Твои стихи сохранены в личном хранилище — их видишь только ты.');
+    },function(){useLocal()});
+  }catch(e){}
+}
+setTimeout(useLocal,8000);
+useDb();
+// быстрый показ, пока подключается
+(function(){var c=lsLoad();if(c.length){poems=c;render()}})();
+
+function persist(p){
+  if(store&&store.col)return store.col.doc(p.id).set(p);
+  var i=poems.findIndex(function(q){return q.id===p.id});
+  if(i<0)poems.push(p);else poems[i]=p;
+  lsSave();render();return Promise.resolve();
+}
+function remove(id){
+  if(store&&store.col)return store.col.doc(id).delete();
+  poems=poems.filter(function(p){return p.id!==id});lsSave();render();return Promise.resolve();
+}
+
+// ---------- интерфейс ----------
+function render(){
+  var q=norm($('q').value.trim());
+  var res=poems.filter(function(p){
+    if(!q)return true;
+    var ti=norm(p.title).indexOf(q)>-1,au=norm(p.author).indexOf(q)>-1;
+    return mode==='title'?ti:mode==='author'?au:(ti||au);
+  }).sort(function(a,b){return norm(a.title)<norm(b.title)?-1:1});
+  var L=$('list');L.textContent='';
+  if(!res.length){
+    var e=document.createElement('div');e.className='mut';
+    e.textContent=poems.length?'Ничего не найдено.':'Пока пусто — добавь первый стих слева.';
+    L.appendChild(e);return;
+  }
+  res.forEach(function(p){
+    var d=document.createElement('div');d.className='item';
+    var b=document.createElement('b');b.textContent=p.title||'Без названия';
+    var s=document.createElement('span');s.textContent=p.author||'Автор не указан';
+    d.appendChild(b);d.appendChild(s);
+    d.onclick=function(){openPoem(p.id)};
+    L.appendChild(d);
+  });
+}
+function openPoem(id){
+  var p=poems.find(function(q){return q.id===id});if(!p)return;
+  openId=id;
+  $('rt').textContent=p.title||'Без названия';
+  $('ra').textContent=p.author||'Автор не указан';
+  $('rx').textContent=p.text||'';
+  $('reader').hidden=false;
+  $('reader').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function closeReader(){openId=null;$('reader').hidden=true}
+function resetForm(){
+  editId=null;$('t').value='';$('a').value='';$('x').value='';
+  $('formTitle').textContent='Добавить стих';$('cancel').hidden=true;
+}
+function flash(t){$('msg').textContent=t;setTimeout(function(){$('msg').textContent=''},2500)}
+
+$('save').onclick=async function(){
+  var title=$('t').value.trim(),author=$('a').value.trim(),text=$('x').value.replace(/\s+$/,'');
+  if(!text){flash('Вставь текст стиха');return}
+  if(!title){flash('Укажи название');return}
+  var p={id:editId||uid(),title:title,author:author,text:text,added:Date.now()};
+  $('save').disabled=true;
+  try{await persist(p);var wasEdit=!!editId;resetForm();flash(wasEdit?'Изменения сохранены':'Сохранено');if(wasEdit&&openId===p.id)openPoem(p.id)}
+  catch(e){flash('Не удалось сохранить')}
+  $('save').disabled=false;
+};
+$('cancel').onclick=resetForm;
+$('q').oninput=render;
+$('chips').onclick=function(e){
+  var m=e.target.getAttribute&&e.target.getAttribute('data-m');if(!m)return;
+  mode=m;Array.prototype.forEach.call($('chips').children,function(b){b.classList.toggle('on',b===e.target)});render();
+};
+$('close').onclick=closeReader;
+$('edit').onclick=function(){
+  var p=poems.find(function(q){return q.id===openId});if(!p)return;
+  editId=p.id;$('t').value=p.title;$('a').value=p.author||'';$('x').value=p.text;
+  $('formTitle').textContent='Изменить стих';$('cancel').hidden=false;
+  window.scrollTo({top:0,behavior:'smooth'});
+};
+var armed=false;
+$('del').onclick=async function(){
+  if(!armed){armed=true;$('del').textContent='Точно удалить?';setTimeout(function(){armed=false;$('del').textContent='Удалить'},3000);return}
+  armed=false;$('del').textContent='Удалить';
+  var id=openId;closeReader();try{await remove(id)}catch(e){}
+};
+render();
+})();
+</script>
+</body>
+</html>
